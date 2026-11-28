@@ -1439,10 +1439,6 @@ public class ControleNavioRealista : MonoBehaviour
             return false;
         }
 
-        rotaAguaAtual.Clear();
-        rotaAguaAtual.AddRange(rotaAgua);
-        indiceRotaAgua = 0;
-
         if (controleUnidadeCache == null)
         {
             controleUnidadeCache = GetComponent<ControleUnidade>()
@@ -1493,6 +1489,10 @@ public class ControleNavioRealista : MonoBehaviour
                 return false;
             }
         }
+
+        rotaAguaAtual.Clear();
+        rotaAguaAtual.AddRange(rotaAgua);
+        indiceRotaAgua = 0;
 
         if (modoNavegacao == ModoNavegacaoNaval.NavMeshHibrida
             && TentarPrepararAgenteParaNavegacao())
@@ -1559,9 +1559,10 @@ public class ControleNavioRealista : MonoBehaviour
                 ultimoMotivoRecusaDestino = string.Empty;
                 temDestino = destinoAtual != Vector3.zero;
                 Debug.LogWarning($"[ControleNavioRealista] NavMesh rejeitou destino para {name} em {destino}; usando navegação aquática direta.");
-                return temDestino;
             }
-            return destinoAceito;
+
+            if (temDestino) estaAncorado = false;
+            return temDestino;
         }
 
         // Patrulhas navais não devem travar só porque a área de água não foi
@@ -1582,34 +1583,17 @@ public class ControleNavioRealista : MonoBehaviour
         {
             ultimoMotivoRecusaDestino = "não foi possível iniciar a navegação aquática";
         }
+        else
+        {
+            estaAncorado = false;
+        }
+
         return temDestino;
     }
 
     public void PararPorFaltaDeCombustivel()
     {
-        potenciaAlvo = 0f;
-        potenciaAtual = 0f;
-        anguloLemeAtual = 0f;
-        velocidadeVetorial = Vector3.zero;
-        temDestino = false;
-        rotaAguaAtual.Clear();
-        indiceRotaAgua = 0;
-        manobraReAtiva = false;
-        tempoRestanteManobraRe = 0f;
-
-        if (modoNavegacao == ModoNavegacaoNaval.NavMeshHibrida
-            && agente != null && agente.enabled && agente.isOnNavMesh)
-        {
-            agente.ResetPath();
-            agente.isStopped = true;
-            agente.velocity = Vector3.zero;
-        }
-
-        if (rb != null && !rb.isKinematic)
-        {
-            rb.linearVelocity = Vector3.zero;
-            rb.angularVelocity = Vector3.zero;
-        }
+        LimparNavegacao();
     }
 
     /// <summary>
@@ -1619,18 +1603,39 @@ public class ControleNavioRealista : MonoBehaviour
     public void AncorarOuPararTatico(bool ancorar)
     {
         estaAncorado = ancorar;
+        LimparNavegacao();
+        if (ancorar)
+        {
+            if (controleUnidadeCache == null)
+            {
+                controleUnidadeCache = GetComponentInParent<ControleUnidade>();
+            }
+            if (controleUnidadeCache != null)
+            {
+                controleUnidadeCache.LimparOrdensParaAncoragem();
+            }
+        }
+    }
+
+    internal void LimparNavegacao()
+    {
         potenciaAlvo = 0f;
         potenciaAtual = 0f;
         anguloLemeAtual = 0f;
         velocidadeVetorial = Vector3.zero;
         temDestino = false;
+        destinoAtual = Vector3.zero;
         rotaAguaAtual.Clear();
         indiceRotaAgua = 0;
         manobraReAtiva = false;
         tempoRestanteManobraRe = 0f;
+        tempoAssistenciaSaida = 0f;
+        destinoAssistenciaSaida = Vector3.zero;
+        proximoReplanDestino = 0f;
+        proximaTentativaRecuperacaoRota = 0f;
+        ultimoDestinoAplicado = Vector3.zero;
 
-        if (modoNavegacao == ModoNavegacaoNaval.NavMeshHibrida
-            && agente != null && agente.enabled && agente.isOnNavMesh)
+        if (agente != null && agente.isActiveAndEnabled && agente.isOnNavMesh)
         {
             agente.ResetPath();
             agente.isStopped = true;

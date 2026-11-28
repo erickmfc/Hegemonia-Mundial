@@ -3643,7 +3643,7 @@ public class MenuComandoController : MonoBehaviour
         Button botaoAncoragem = root.Q<Button>("hud-ancoragem");
         if (botaoAncoragem != null)
         {
-            ControleNavioRealista navioComponente = unidade.GetComponent<ControleNavioRealista>();
+            ControleNavioRealista navioComponente = unidade.GetComponentInChildren<ControleNavioRealista>(true);
             bool disponivel = (navioComponente != null || unidade.EhUnidadeNaval()) && time == TimeJogadorAtual;
             botaoAncoragem.SetEnabled(disponivel);
             string estadoAncora = !disponivel
@@ -4735,9 +4735,21 @@ public class MenuComandoController : MonoBehaviour
             desenhadorOrdens = FindFirstObjectByType<DesenharLinhasOrdem>();
         }
 
-        if (desenhadorOrdens != null && desenhadorOrdens.modoSeguirAtivo)
+        bool editandoOrdem = desenhadorOrdens != null && desenhadorOrdens.modoSeguirAtivo;
+        if (editandoOrdem)
         {
             desenhadorOrdens.CancelarModo();
+        }
+        else
+        {
+            for (int i = 0; i < unidadesSelecionadasMenu.Count; i++)
+            {
+                ControleUnidade unidade = unidadesSelecionadasMenu[i];
+                if (unidade != null && unidade.EhUnidadeNaval() && unidade.OrdemAtual == OrdemControleUnidade.Seguindo)
+                {
+                    unidade.CancelarOrdemEspecial();
+                }
+            }
         }
 
         alvoSeguimentoSelecionado = null;
@@ -5835,13 +5847,16 @@ public class MenuComandoController : MonoBehaviour
                 break;
 
             case "ANCORAGEM_ALTERNAR":
+                bool temNavioComAncora = false;
                 bool deveAncorar = false;
                 for (int i = 0; i < unidadesSelecionadasMenu.Count; i++)
                 {
                     ControleNavioRealista nav = unidadesSelecionadasMenu[i] != null
-                        ? unidadesSelecionadasMenu[i].GetComponent<ControleNavioRealista>()
+                        ? unidadesSelecionadasMenu[i].GetComponentInChildren<ControleNavioRealista>(true)
                         : null;
-                    if (nav != null && !nav.EstaAncorado)
+                    if (nav == null) continue;
+                    temNavioComAncora = true;
+                    if (!nav.EstaAncorado)
                     {
                         deveAncorar = true;
                         break;
@@ -5851,7 +5866,7 @@ public class MenuComandoController : MonoBehaviour
                 for (int i = 0; i < unidadesSelecionadasMenu.Count; i++)
                 {
                     ControleNavioRealista nav = unidadesSelecionadasMenu[i] != null
-                        ? unidadesSelecionadasMenu[i].GetComponent<ControleNavioRealista>()
+                        ? unidadesSelecionadasMenu[i].GetComponentInChildren<ControleNavioRealista>(true)
                         : null;
                     if (nav != null)
                     {
@@ -5865,8 +5880,18 @@ public class MenuComandoController : MonoBehaviour
                     }
                 }
                 SetText(ordemFeedback, naviosAncorados > 0
-                    ? (deveAncorar ? "⚓ Parada Tática: Ancorado" : "⚓ Âncora recolhida: Livre para navegar")
+                    ? (!temNavioComAncora ? "⚓ Parada Tática"
+                        : deveAncorar ? "⚓ Parada Tática: Ancorado" : "⚓ Âncora recolhida: Livre para navegar")
                     : "⚠ Nenhuma unidade naval selecionada");
+                if (naviosAncorados > 0 && (deveAncorar || !temNavioComAncora))
+                {
+                    alvoSeguimentoSelecionado = null;
+                    if (desenhadorOrdens != null && desenhadorOrdens.modoSeguirAtivo)
+                    {
+                        desenhadorOrdens.CancelarModo();
+                    }
+                    FecharPainelSeguimento();
+                }
                 break;
 
             case "DESLIGAR_ALTERNAR":

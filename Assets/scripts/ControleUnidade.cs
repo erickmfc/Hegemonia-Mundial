@@ -839,7 +839,7 @@ public class ControleUnidade : MonoBehaviour
     public bool CancelarOrdemSePertenceA(string dono, string idPrefixo)
     {
         OrdemMovimento ordem = OrdemMovimentoAtual;
-        if (ordem == null
+        if (!PossuiOrdemMovimentoAtiva || ordem == null
             || string.IsNullOrWhiteSpace(dono)
             || string.IsNullOrWhiteSpace(idPrefixo)
             || string.IsNullOrWhiteSpace(ordem.Id)
@@ -1032,6 +1032,14 @@ public class ControleUnidade : MonoBehaviour
 
         if (foiIdempotente)
         {
+            // Um clique no mesmo destino da escolta ainda substitui a ordem de seguir.
+            if (cancelarComportamentos && ordemControleAtual == OrdemControleUnidade.Seguindo && EhUnidadeNaval())
+            {
+                CancelarOrdemEspecial(false);
+                ordemControleAtual = OrdemControleUnidade.Movendo;
+                DefinirAlvoPrioritario(null);
+            }
+
             // A patrulha reserva uma ordem global para toda a rota antes de
             // o executor universal designar a primeira perna. Quando o
             // primeiro waypoint coincide com o destino registrado, a
@@ -1098,10 +1106,13 @@ public class ControleUnidade : MonoBehaviour
     {
         AtualizarTrilhaOficial();
         AtualizarEstadoDeBloqueio();
-        CancelarOrdemEspecial(false);
+        if (controleNavioRealista == null)
+        {
+            CancelarOrdemEspecial(false);
+            CancelarOrdemMovimentoExterna("ordem parada");
+        }
         DefinirModoCombate(false);
         DefinirAlvoPrioritario(null);
-        CancelarOrdemMovimentoExterna("ordem parada");
 
         bool alterouAlgo = false;
 
@@ -1161,6 +1172,11 @@ public class ControleUnidade : MonoBehaviour
         if (controleNavioRealista != null)
         {
             controleNavioRealista.AncorarOuPararTatico(true);
+            alterouAlgo = true;
+        }
+        else if (controleSubmarino != null)
+        {
+            controleSubmarino.PararNavegacao();
             alterouAlgo = true;
         }
 
@@ -1485,7 +1501,7 @@ public class ControleUnidade : MonoBehaviour
 
     public bool EmitirOrdemSeguir(Transform alvo, float distanciaSeguimento)
     {
-        if (alvo == null)
+        if (alvo == null || !alvo.gameObject.activeInHierarchy || alvo.IsChildOf(transform))
         {
             return false;
         }
@@ -1507,6 +1523,7 @@ public class ControleUnidade : MonoBehaviour
         }
 
         CancelarOrdemEspecial(false);
+        PararRotaDeSeguimentoNaval("nova ordem de seguir");
         DefinirModoCombate(false);
 
         ComportamentoSeguirUniversal seguir = GetComponent<ComportamentoSeguirUniversal>();
@@ -1713,7 +1730,42 @@ public class ControleUnidade : MonoBehaviour
 
     public void CancelarOrdemEspecial()
     {
+        bool pararRotaNaval = ordemControleAtual == OrdemControleUnidade.Seguindo
+            || ordemControleAtual == OrdemControleUnidade.Patrulhando;
         CancelarOrdemEspecial(true);
+        if (pararRotaNaval && EhUnidadeNaval()
+            && !PararRotaDeSeguimentoNaval("ordem especial cancelada"))
+        {
+            EmitirOrdemParar();
+        }
+    }
+
+    internal void LimparOrdensParaAncoragem()
+    {
+        CancelarOrdemEspecial(false);
+        ordemControleAtual = OrdemControleUnidade.Parada;
+        assinaturaPatrulhaAtual = string.Empty;
+        proximoWatchdogOrdem = 0f;
+        CancelarOrdemMovimentoExterna("ancoragem");
+    }
+
+    internal bool PararRotaDeSeguimentoNaval(string motivo)
+    {
+        if (controleNavioRealista != null)
+        {
+            controleNavioRealista.LimparNavegacao();
+        }
+        else if (controleSubmarino != null)
+        {
+            controleSubmarino.PararNavegacao();
+        }
+        else
+        {
+            return false;
+        }
+
+        CancelarOrdemMovimentoExterna(motivo);
+        return true;
     }
 
     public EstadoControleUnidadeSnapshot ObterEstadoControle()
@@ -3786,15 +3838,13 @@ public class ControleUnidade : MonoBehaviour
         ComportamentoPatrulhaUniversal patrulhaUniversal = GetComponent<ComportamentoPatrulhaUniversal>();
         if (patrulhaUniversal != null)
         {
-            patrulhaUniversal.enabled = false;
-            Destroy(patrulhaUniversal);
+            patrulhaUniversal.Cancelar();
         }
 
         ComportamentoSeguirUniversal seguirUniversal = GetComponent<ComportamentoSeguirUniversal>();
         if (seguirUniversal != null)
         {
-            seguirUniversal.enabled = false;
-            Destroy(seguirUniversal);
+            seguirUniversal.Cancelar();
         }
 
         RestaurarVelocidadeOriginal();

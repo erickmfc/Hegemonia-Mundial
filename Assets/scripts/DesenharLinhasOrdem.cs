@@ -1224,6 +1224,17 @@ public class ComportamentoPatrulhaUniversal : MonoBehaviour
             ?? GetComponentInChildren<ControleSubmarino>(true);
         ehNaval = controle != null && controle.EhUnidadeNaval();
         ehAereo = controle != null && controle.DominioAtual == DominioControleUnidade.Aereo;
+        tempoUltimoComando = 0f;
+        enabled = true;
+    }
+
+    internal void Cancelar()
+    {
+        enabled = false;
+        pontos = null;
+        indiceAtual = 0;
+        indiceDesignado = -1;
+        tempoUltimoComando = 0f;
     }
 
     private void OnEnable()
@@ -1253,8 +1264,7 @@ public class ComportamentoPatrulhaUniversal : MonoBehaviour
 
         if (controle.OrdemAtual != OrdemControleUnidade.Patrulhando)
         {
-            enabled = false;
-            Destroy(this);
+            Cancelar();
             return;
         }
 
@@ -1390,20 +1400,42 @@ public class ComportamentoSeguirUniversal : MonoBehaviour
             : (ehNaval ? 510f : (ehAereo ? (controle != null && controle.TemHelicopteroExterno ? 60f : 140f) : 45f));
         intervaloAtualizacao = ehNaval ? 0.2f : (ehAereo ? 0.25f : 0.5f);
         offsetLateralNaval = ehNaval ? (((GetInstanceID() & 1) == 0) ? 150f : -150f) : 0f;
+        tempoProximaAtualizacao = 0f;
+        enabled = true;
+    }
+
+    internal void Cancelar()
+    {
+        enabled = false;
+        alvoSeguido = null;
+        distanciaIdeal = 0f;
+        offsetLateralNaval = 0f;
+        tempoProximaAtualizacao = 0f;
+        if (controle != null)
+        {
+            controle.RestaurarVelocidadeOriginal();
+        }
+        controle = null;
     }
 
     void Update()
     {
-        if (alvoSeguido == null || controle == null)
+        if (controle == null || controle.OrdemAtual != OrdemControleUnidade.Seguindo)
         {
-            Destroy(this);
+            Cancelar();
             return;
         }
 
-        if (controle.OrdemAtual != OrdemControleUnidade.Seguindo)
+        if (alvoSeguido == null || !alvoSeguido.gameObject.activeInHierarchy)
         {
-            enabled = false;
-            Destroy(this);
+            if (ehNaval)
+            {
+                controle.CancelarOrdemEspecial();
+            }
+            else
+            {
+                Cancelar();
+            }
             return;
         }
 
@@ -1572,8 +1604,13 @@ public class ComportamentoSeguirUniversal : MonoBehaviour
         }
         else
         {
-            controle.AplicarLimiteVelocidade(0.1f);
-            controle.EmitirOrdemMover(transform.position, false);
+            if ((controle.PossuiDestinoOrdenado || controle.PossuiOrdemMovimentoAtiva
+                    || controle.ObterVelocidadeAtualReal() > 0.01f)
+                && !controle.PararRotaDeSeguimentoNaval("escolta em posição"))
+            {
+                controle.AplicarLimiteVelocidade(0.1f);
+                controle.EmitirOrdemMover(transform.position, false);
+            }
         }
     }
 

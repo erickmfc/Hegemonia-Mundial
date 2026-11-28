@@ -1986,12 +1986,19 @@ public class ControleSubmarino : MonoBehaviour
 
     public void PararPorFaltaDeCombustivel()
     {
+        PararNavegacao();
+    }
+
+    internal void PararNavegacao()
+    {
         velocidadeAtualSimulada = 0f;
         lemeAtual = 0f;
         emMovimento = false;
         temDestinoFallback = false;
+        destinoFallback = Vector3.zero;
         rotaAguaAtual.Clear();
         indiceRotaAgua = 0;
+        proximaTentativaRecuperacaoRota = 0f;
 
         if (agente != null && agente.enabled && agente.isOnNavMesh)
         {

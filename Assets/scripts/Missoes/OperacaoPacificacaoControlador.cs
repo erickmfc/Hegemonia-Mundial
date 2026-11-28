@@ -140,6 +140,8 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
     };
     [Header("Integração territorial e diplomática")]
     [SerializeField] private List<int> equipesInimigasDaOperacao = new List<int>();
+    [Tooltip("Unidades inimigas já posicionadas no mapa que devem ser ativadas na chegada. Defesas ativas na área são encontradas automaticamente.")]
+    [SerializeField] private List<IdentidadeUnidade> resistenciaInicial = new List<IdentidadeUnidade>();
 
     private readonly Dictionary<string, ZonaMissaoPacificacao> zonasPorId = new Dictionary<string, ZonaMissaoPacificacao>(StringComparer.Ordinal);
     private readonly HashSet<string> objetivosRegistrados = new HashSet<string>(StringComparer.Ordinal);
@@ -244,6 +246,9 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
         if (relogioInscrito != null) relogioInscrito.OnTick -= AoTickSimulacao;
         if (calendarioInscrito != null) calendarioInscrito.OnDataAlterada -= AoMudarData;
         if (governoInscrito != null) governoInscrito.OnGovernoAtualizado -= AoAtualizarGoverno;
+        relogioInscrito = null;
+        calendarioInscrito = null;
+        governoInscrito = null;
     }
 
     private void OnDestroy()
@@ -355,6 +360,7 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
         }
 
         bool precisaConsultarPresenca = OperacaoEmAndamento()
+            || progressoTerritorial == ProgressoTerritorialPacificacao.AguardandoChegada
             || progressoTerritorial == ProgressoTerritorialPacificacao.RetiradaFinal;
         if (precisaConsultarPresenca && tempoSimulacao >= proximaConsultaPresencaSegundos)
         {
@@ -416,8 +422,7 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
     {
         if (consultandoPresenca) return;
         consultandoPresenca = true;
-        string idLimite = IdLimite;
-        ZonaMissaoPacificacao limite = ObterZona(idLimite);
+        ZonaMissaoPacificacao limite = ObterZona(IdLimite);
         ZonaMissaoPacificacao areaPermanencia = ObterZona(IdAreaPermanencia);
         ZonaMissaoPacificacao guarnicao = ObterZona(IdGuarnicao);
         haPresencaNaOperacao = false;
@@ -430,18 +435,30 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
         {
             RegistroEntidadesJogo.FillUnidades(bufferUnidades);
             int teamJogador = ResolverTeamJogador(SistemaGovernoMundial.Instancia);
+            if (progressoTerritorial == ProgressoTerritorialPacificacao.AguardandoChegada)
+            {
+                ZonaMissaoPacificacao inicio = ObterZona(IdInicio);
+                if (inicio != null && bufferUnidades.Exists(unidade =>
+                        unidade != null && unidade.isActiveAndEnabled && unidade.teamID == teamJogador
+                        && unidade.tipoUnidade != TipoUnidade.Estrutura && inicio.Contem(unidade.transform.position)))
+                {
+                    AtivarOperacao();
+                }
+            }
+
             for (int i = 0; i < bufferUnidades.Count; i++)
             {
                 IdentidadeUnidade unidade = bufferUnidades[i];
-                if (unidade == null || !unidade.isActiveAndEnabled || unidade.tipoUnidade == TipoUnidade.Estrutura) continue;
+                if (unidade == null || !unidade.isActiveAndEnabled) continue;
 
                 Vector3 posicao = unidade.transform.position;
                 if (unidade.teamID != teamJogador)
                 {
-                    if (EquipeHostil(unidade.teamID) && EstaDentroDeAreaOperacional(posicao))
-                        unidadesInimigasRegistradas.Add(ResolverIdPersistente(unidade.gameObject));
+                    RegistrarResistenciaLocal(unidade);
                     continue;
                 }
+
+                if (unidade.tipoUnidade == TipoUnidade.Estrutura) continue;
 
                 string idUnidade = ResolverIdPersistente(unidade.gameObject);
                 if (limite != null && limite.Contem(posicao))
@@ -509,7 +526,7 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
             return;
         }
 
-        if (!EquipeHostil(vitima.teamID) || !EstaDentroDeAreaOperacional(vitima.transform.position)) return;
+        if (!unidadesInimigasRegistradas.Contains(idVitima) && !PodeRegistrarResistencia(vitima)) return;
         if (!baixasProcessadas.Add(idVitima)) return;
         unidadesInimigasRegistradas.Remove(idVitima);
 
@@ -524,14 +541,15 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
         else NotificarEstadoAlterado();
     }
 
-    private bool EquipeHostil(int teamId)
+    private bool UnidadeHostil(IdentidadeUnidade unidade)
     {
-        if (teamId <= 0 || teamId == ResolverTeamJogador(SistemaGovernoMundial.Instancia)) return false;
+        int teamId = unidade.teamID;
+        SistemaGovernoMundial governo = SistemaGovernoMundial.Instancia;
+        int jogador = ResolverTeamJogador(governo);
+        if (teamId <= 0 || teamId == jogador) return false;
+        if (resistenciaInicial.Contains(unidade)) return true;
         if (equipesInimigasDaOperacao != null && equipesInimigasDaOperacao.Contains(teamId)) return true;
-        RelacaoPaisGoverno relacao = SistemaGovernoMundial.Instancia != null
-            ? SistemaGovernoMundial.Instancia.ObterRelacao(ResolverTeamJogador(SistemaGovernoMundial.Instancia), teamId)
-            : null;
-        return relacao != null && relacao.guerraDeclarada;
+        return governo != null && RTSVisibilityService.TeamsAtWar(jogador, teamId);
     }
 
     private bool EstaDentroDeAreaOperacional(Vector3 posicao)
@@ -630,6 +648,7 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
             return false;
         }
 
+        InscreverRelogio();
         teamJogadorOperacao = ResolverTeamJogador(SistemaGovernoMundial.Instancia);
         objetivosRegistrados.Clear();
         baixasProcessadas.Clear();
@@ -651,6 +670,7 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
         estadoInvestimento = EstadoInvestimentoPacificacao.Ativo;
         decisaoFinal = DecisaoFinalPacificacao.Nenhuma;
         progressoTerritorial = ProgressoTerritorialPacificacao.AguardandoChegada;
+        proximaConsultaPresencaSegundos = 0f;
         SistemaGovernoMundial.Instancia.RegistrarNoticia("Operação Pacificação autorizada. As forças devem alcançar a área de ativação.");
         NotificarEstadoAlterado();
         mensagem = "Operação Pacificação autorizada. O relógio começa quando as forças alcançarem a área de ativação.";
@@ -659,7 +679,7 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
 
     public void RegistrarEntradaEmArea(ZonaMissaoPacificacao zona, IdentidadeUnidade unidade)
     {
-        if (zona == null || unidade == null || unidade.tipoUnidade == TipoUnidade.Estrutura) return;
+        if (zona == null || unidade == null || !unidade.isActiveAndEnabled) return;
 
         int teamJogador = ResolverTeamJogador(SistemaGovernoMundial.Instancia);
         if (unidade.teamID != teamJogador)
@@ -668,22 +688,18 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
             return;
         }
 
+        if (unidade.tipoUnidade == TipoUnidade.Estrutura) return;
+
         string idUnidade = ResolverIdPersistente(unidade.gameObject);
         bool entrouNaAtivacao = zona.IdentificadorUnico == IdInicio
             && progressoTerritorial == ProgressoTerritorialPacificacao.AguardandoChegada;
         if (!entrouNaAtivacao && !EstaDentroDeAreaOperacional(unidade.transform.position)) return;
         unidadesPropriasVinculadas.Add(idUnidade);
 
-        if (progressoTerritorial == ProgressoTerritorialPacificacao.AguardandoChegada
-            && zona.IdentificadorUnico == IdInicio)
+        if (entrouNaAtivacao)
         {
-            progressoTerritorial = ProgressoTerritorialPacificacao.OperacaoAtiva;
-            estadoInvestimento = EstadoInvestimentoPacificacao.Ativo;
-            tempoOperacaoSegundos = 0f;
-            proximaAvaliacaoSegundos = Mathf.Max(1f, primeiraAvaliacaoMinutos) * 60f;
-            ultimoTempoSimulacao = relogioInscrito != null ? relogioInscrito.SimulationTime : 0f;
-            SistemaGovernoMundial.Instancia?.RegistrarNoticia("Operação Pacificação em andamento na região designada.");
-            NotificarEstadoAlterado();
+            AtivarOperacao();
+            AtualizarPresencaLocal();
             return;
         }
 
@@ -694,6 +710,27 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
             return;
 
         if (IdentificadoresDeChegada().Contains(zona.IdentificadorUnico)) RegistrarObjetivoTerritorial(zona.IdentificadorUnico);
+    }
+
+    private void AtivarOperacao()
+    {
+        progressoTerritorial = ProgressoTerritorialPacificacao.OperacaoAtiva;
+        estadoInvestimento = EstadoInvestimentoPacificacao.Ativo;
+        tempoOperacaoSegundos = 0f;
+        proximaAvaliacaoSegundos = Mathf.Max(1f, primeiraAvaliacaoMinutos) * 60f;
+        ultimoTempoSimulacao = relogioInscrito != null ? relogioInscrito.SimulationTime : 0f;
+
+        for (int i = 0; i < resistenciaInicial.Count; i++)
+        {
+            IdentidadeUnidade unidade = resistenciaInicial[i];
+            if (!PodeRegistrarResistencia(unidade)) continue;
+
+            unidade.gameObject.SetActive(true);
+            RegistrarResistenciaLocal(unidade);
+        }
+
+        SistemaGovernoMundial.Instancia?.RegistrarNoticia("Operação Pacificação em andamento na região designada.");
+        NotificarEstadoAlterado();
     }
 
     private void RegistrarObjetivoTerritorial(string identificador)
@@ -737,14 +774,58 @@ public sealed class OperacaoPacificacaoControlador : MonoBehaviour
 
     public bool RegistrarUnidadeInimiga(IdentidadeUnidade unidade)
     {
-        if (unidade == null || !unidade.isActiveAndEnabled || unidade.tipoUnidade == TipoUnidade.Estrutura
-            || !EquipeHostil(unidade.teamID) || !OperacaoEmAndamento()
-            || !EstaDentroDeAreaOperacional(unidade.transform.position))
-            return false;
-
-        bool registrada = unidadesInimigasRegistradas.Add(ResolverIdPersistente(unidade.gameObject));
+        bool registrada = RegistrarResistenciaLocal(unidade);
         if (registrada) NotificarEstadoAlterado();
         return registrada;
+    }
+
+    private bool RegistrarResistenciaLocal(IdentidadeUnidade unidade)
+    {
+        if (!OperacaoEmAndamento() || unidade == null || !unidade.isActiveAndEnabled
+            || !PodeRegistrarResistencia(unidade))
+            return false;
+
+        string id = ResolverIdPersistente(unidade.gameObject);
+        if (baixasProcessadas.Contains(id) || !unidadesInimigasRegistradas.Add(id))
+            return false;
+
+        if (unidade.TryGetComponent(out ControleUnidade controle))
+            controle.DefinirModoCombate(true);
+
+        if (unidade.tipoUnidade == TipoUnidade.Estrutura)
+        {
+            foreach (SistemaAntiMissil bateria in unidade.GetComponentsInChildren<SistemaAntiMissil>())
+                if (bateria.GetComponentInParent<IdentidadeUnidade>() == unidade)
+                    bateria.DefinirModoAtivo(true);
+
+            foreach (ControleTorreta torreta in unidade.GetComponentsInChildren<ControleTorreta>())
+                if (torreta.GetComponentInParent<IdentidadeUnidade>() == unidade)
+                    torreta.DefinirModoAtivo(true);
+
+            foreach (TorretaAntiaerea torreta in unidade.GetComponentsInChildren<TorretaAntiaerea>())
+                if (torreta.GetComponentInParent<IdentidadeUnidade>() == unidade)
+                    torreta.DefinirModoAtivo(true);
+        }
+        return true;
+    }
+
+    private bool PodeRegistrarResistencia(IdentidadeUnidade unidade)
+    {
+        return unidade != null
+            && EstaDentroDeAreaOperacional(unidade.transform.position)
+            && UnidadeHostil(unidade)
+            && (unidade.tipoUnidade != TipoUnidade.Estrutura
+                || PossuiDefesa<SistemaAntiMissil>(unidade)
+                || PossuiDefesa<ControleTorreta>(unidade)
+                || PossuiDefesa<TorretaAntiaerea>(unidade));
+    }
+
+    private static bool PossuiDefesa<T>(IdentidadeUnidade unidade) where T : Behaviour
+    {
+        foreach (T defesa in unidade.GetComponentsInChildren<T>(!unidade.gameObject.activeInHierarchy))
+            if (defesa.enabled && defesa.GetComponentInParent<IdentidadeUnidade>(true) == unidade)
+                return true;
+        return false;
     }
 
     public bool RegistrarGrupoResistenciaInimiga(string identificadorGrupo, int quantidade, out string mensagem)

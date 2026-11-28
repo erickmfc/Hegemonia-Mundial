@@ -298,6 +298,7 @@ public class SaveEntityData
     public string ordemMovimentoId = string.Empty;
     public bool modoCombateAtivo;
     public bool estaDesligado;
+    public bool estaAncorado;
     public bool possuiDestino;
     public SaveVector3 ultimoDestino;
     public List<SaveVector3> pontosPatrulha = new List<SaveVector3>();
@@ -1185,8 +1186,8 @@ public class SistemaSaveGame : MonoBehaviour
         RestaurarSistemaLogisticaMercado();
         DiagnosticoDesempenhoJogo.RegistrarEvento("Save", "Mundo restaurado (entidades=" + (dadosAtuais.entidades != null ? dadosAtuais.entidades.Count : 0) + ")");
         RestauracaoDoMundoEmAndamento = false;
-    }
         MarcadorTerritorio.ProcessarExpansoesPopulacionaisGlobais();
+    }
 
     private void SanitizarCenaDePartidaNova(Scene cena)
     {
@@ -2340,7 +2341,7 @@ public class SistemaSaveGame : MonoBehaviour
         }
 
         ControleAviao controleAviao = obj.GetComponent<ControleAviao>();
-        ControleNavioRealista navioRealista = obj.GetComponent<ControleNavioRealista>();
+        ControleNavioRealista navioRealista = obj.GetComponentInChildren<ControleNavioRealista>(true);
         SaveEntityData data = new SaveEntityData
         {
             uniqueId = saveable.UniqueId,
@@ -2383,6 +2384,7 @@ public class SistemaSaveGame : MonoBehaviour
             tripulacaoAtual = tripulacao != null ? tripulacao.TripulacaoAtual : 0,
             ordemAtual = controle != null ? controle.OrdemAtual : OrdemControleUnidade.Ociosa,
             modoCombateAtivo = true,
+            estaAncorado = navioRealista != null && navioRealista.EstaAncorado,
             estaDesligado = (controle != null && controle.EstaDesligado)
                             || (navioRealista != null && navioRealista.EstaDesligado)
         };
@@ -2405,7 +2407,7 @@ public class SistemaSaveGame : MonoBehaviour
             data.possuiDestino = estado.possuiDestinoOrdenado;
             data.ultimoDestino = new SaveVector3(estado.ultimoDestino);
             OrdemMovimento ordemMovimento = controle.OrdemMovimentoAtual;
-            if (ordemMovimento != null)
+            if (ordemMovimento != null && (controle.PossuiOrdemMovimentoAtiva || !controle.EhUnidadeNaval()))
             {
                 data.ordemMovimentoOwner = ordemMovimento.Dono ?? string.Empty;
                 data.ordemMovimentoId = ordemMovimento.Id ?? string.Empty;
@@ -2727,6 +2729,16 @@ public class SistemaSaveGame : MonoBehaviour
         {
             controle.DefinirDesligado(true);
             return;
+        }
+
+        if (data.estaAncorado)
+        {
+            ControleNavioRealista navioRealista = saveable.GetComponentInChildren<ControleNavioRealista>(true);
+            if (navioRealista != null)
+            {
+                navioRealista.AncorarOuPararTatico(true);
+                return;
+            }
         }
 
         if (data.ordemAtual == OrdemControleUnidade.Patrulhando && data.pontosPatrulha != null && data.pontosPatrulha.Count > 0)

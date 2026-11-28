@@ -12,6 +12,116 @@ public sealed class NavalCommandPlayModeTests
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     [UnityTest]
+    public IEnumerator SurfaceShipAnchorCancelsFollowAndAllowsANewMove()
+    {
+        GameObject agua = CriarAgua();
+        GameObject navio = new GameObject("NavioAncoragem");
+        GameObject lider = new GameObject("LiderDaEscolta");
+        try
+        {
+            navio.SetActive(false);
+            navio.transform.position = new Vector3(0f, 500f, -150f);
+            lider.transform.position = new Vector3(0f, 500f, 170f);
+            Component naval = navio.AddComponent(ResolveType("ControleNavioRealista"));
+            Component controle = navio.AddComponent(ResolveType("ControleUnidade"));
+            navio.SetActive(true);
+            yield return null;
+
+            float velocidadeOriginal = (float)Read(naval, "velocidadeMaxima");
+            MethodInfo seguir = controle.GetType().GetMethod("EmitirOrdemSeguir", Members, null,
+                new[] { typeof(Transform), typeof(float) }, null);
+            Assert.That(seguir.Invoke(controle, new object[] { lider.transform, 25f }), Is.True);
+            yield return null;
+            Assert.That(ReadProperty(naval, "TemDestinoAtivo"), Is.True);
+            Assert.That(ReadProperty(controle, "PossuiOrdemMovimentoAtiva"), Is.True);
+            object ordemAnterior = ReadProperty(controle, "OrdemMovimentoAtual");
+            Vector3 destinoAnterior = (Vector3)Read(ordemAnterior, "Destino");
+
+            MethodInfo ancorar = naval.GetType().GetMethod("AncorarOuPararTatico", Members);
+            ancorar.Invoke(naval, new object[] { true });
+            Assert.That(ReadProperty(naval, "EstaAncorado"), Is.True);
+            Assert.That(ReadProperty(controle, "OrdemAtual").ToString(), Is.EqualTo("Parada"));
+            Assert.That(Read(ordemAnterior, "Estado").ToString(), Is.EqualTo("Cancelada"));
+            Assert.That(Read(naval, "velocidadeMaxima"), Is.EqualTo(velocidadeOriginal));
+            Assert.That(Read(naval, "destinoAtual"), Is.EqualTo(Vector3.zero));
+            Assert.That((IList)Read(naval, "rotaAguaAtual"), Is.Empty);
+            Assert.That(ReadProperty(navio.GetComponent("ComportamentoSeguirUniversal"), "AlvoSeguido"), Is.Null);
+            Assert.That(ReadProperty(controle, "PossuiDestinoOrdenado"), Is.False);
+
+            ancorar.Invoke(naval, new object[] { false });
+            Vector3 posicaoParada = navio.transform.position;
+            lider.transform.position += Vector3.forward * 40f;
+            yield return new WaitForSecondsRealtime(1.5f);
+            Assert.That(ReadProperty(controle, "PossuiOrdemMovimentoAtiva"), Is.False);
+            Assert.That(ReadProperty(naval, "TemDestinoAtivo"), Is.False);
+            Assert.That(Vector2.Distance(new Vector2(posicaoParada.x, posicaoParada.z),
+                new Vector2(navio.transform.position.x, navio.transform.position.z)), Is.LessThan(0.01f));
+
+            ancorar.Invoke(naval, new object[] { true });
+            MethodInfo mover = controle.GetType().GetMethod("EmitirOrdemMover", Members, null,
+                new[] { typeof(Vector3), typeof(bool) }, null);
+            Assert.That(mover.Invoke(controle, new object[] { destinoAnterior, true }), Is.True);
+            Assert.That(ReadProperty(naval, "EstaAncorado"), Is.False);
+            Assert.That(ReadProperty(naval, "TemDestinoAtivo"), Is.True);
+            Assert.That(Read(ReadProperty(controle, "OrdemMovimentoAtual"), "Id"),
+                Is.Not.EqualTo(Read(ordemAnterior, "Id")));
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(navio);
+            UnityEngine.Object.Destroy(lider);
+            UnityEngine.Object.Destroy(agua);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator SurfaceShipReplacesFollowInTheSameFrameAndStopsWhenTargetDisappears()
+    {
+        GameObject agua = CriarAgua();
+        GameObject navio = new GameObject("NavioTrocaSeguimento");
+        GameObject primeiroAlvo = new GameObject("PrimeiroLider");
+        GameObject segundoAlvo = new GameObject("SegundoLider");
+        try
+        {
+            navio.SetActive(false);
+            navio.transform.position = new Vector3(0f, 500f, -150f);
+            primeiroAlvo.transform.position = new Vector3(0f, 500f, 150f);
+            segundoAlvo.transform.position = new Vector3(0f, 500f, 200f);
+            Component naval = navio.AddComponent(ResolveType("ControleNavioRealista"));
+            Component controle = navio.AddComponent(ResolveType("ControleUnidade"));
+            navio.SetActive(true);
+            yield return null;
+
+            MethodInfo seguir = controle.GetType().GetMethod("EmitirOrdemSeguir", Members, null,
+                new[] { typeof(Transform), typeof(float) }, null);
+            Assert.That(seguir.Invoke(controle, new object[] { primeiroAlvo.transform, 25f }), Is.True);
+            Assert.That(seguir.Invoke(controle, new object[] { segundoAlvo.transform, 25f }), Is.True);
+            yield return null;
+
+            Component escolta = navio.GetComponent("ComportamentoSeguirUniversal");
+            Assert.That(escolta, Is.Not.Null);
+            Assert.That(((Behaviour)escolta).enabled, Is.True);
+            Assert.That(ReadProperty(escolta, "AlvoSeguido"), Is.SameAs(segundoAlvo.transform));
+            Assert.That(ReadProperty(naval, "TemDestinoAtivo"), Is.True);
+            segundoAlvo.SetActive(false);
+            yield return null;
+
+            Assert.That(ReadProperty(escolta, "AlvoSeguido"), Is.Null);
+            Assert.That(ReadProperty(controle, "OrdemAtual").ToString(), Is.EqualTo("Ociosa"));
+            Assert.That(ReadProperty(controle, "PossuiDestinoOrdenado"), Is.False);
+            Assert.That(ReadProperty(controle, "PossuiOrdemMovimentoAtiva"), Is.False);
+            Assert.That(ReadProperty(naval, "TemDestinoAtivo"), Is.False);
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(navio);
+            UnityEngine.Object.Destroy(primeiroAlvo);
+            UnityEngine.Object.Destroy(segundoAlvo);
+            UnityEngine.Object.Destroy(agua);
+        }
+    }
+
+    [UnityTest]
     public IEnumerator IA03ExplicitAttackPropagatesPriorityToSurfaceLauncher()
     {
         GameObject navio = new GameObject("NavioAlvoPrioritarioIA03PlayMode");

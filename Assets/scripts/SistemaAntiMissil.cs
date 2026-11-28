@@ -110,6 +110,7 @@ public class SistemaAntiMissil : MonoBehaviour
     public bool modoPassivo = false;
 
     private AudioSource audioSource;
+    private bool inicializado;
     private ControleUnidade controleUnidade;
     private Transform alvoMissilAtual;
     private IdentidadeUnidade minhaIdentidade;
@@ -182,6 +183,17 @@ public class SistemaAntiMissil : MonoBehaviour
             alcanceRadar = 2200f;
         }
 
+        inicializado = true;
+        AgendarVarredura();
+    }
+
+    void OnEnable()
+    {
+        if (inicializado) AgendarVarredura();
+    }
+
+    private void AgendarVarredura()
+    {
         float intervalo = ObterIntervaloEscaneamentoEfetivo();
         if (DiagnosticoDesempenhoJogo.CapturaAtiva)
         {
