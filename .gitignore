@@ -131,3 +131,27 @@ Assets/Library/Prefabs/Aeroporto/Aeroporto comercial/*
 !Assets/Library/Prefabs/Aeroporto/Aeroporto comercial/Passenger Aircraft V1.prefab.meta
 !Assets/Library/Prefabs/Aeroporto/Aeroporto comercial/Passenger Aircraft V2.prefab
 !Assets/Library/Prefabs/Aeroporto/Aeroporto comercial/Passenger Aircraft V2.prefab.meta
+
+# Assets da IA rebelde exibidos na pasta do Unity
+!Assets/Library/Prefabs/IA rebelde.meta
+!Assets/Library/Prefabs/IA rebelde/
+!Assets/Library/Prefabs/IA rebelde/**
+
+# Prefab funcional da Base Naval Ilha e metadados usados pelo menu de construção
+!Assets/Library/Prefabs/Aeroporto/Aeroporto militar.meta
+!Assets/Library/Prefabs/Aeroporto/Aeroporto militar/
+Assets/Library/Prefabs/Aeroporto/Aeroporto militar/*
+!Assets/Library/Prefabs/Aeroporto/Aeroporto militar/base_naval_ilha.prefab
+!Assets/Library/Prefabs/Aeroporto/Aeroporto militar/base_naval_ilha.prefab.meta
+
+# Unidade de abastecimento naval: codigo e dependencias do prefab
+!Assets/Library/Prefabs/Navios_Guerra.meta
+!Assets/Library/Prefabs/Navios_Guerra/
+Assets/Library/Prefabs/Navios_Guerra/*
+!Assets/Library/Prefabs/Navios_Guerra/Nav_Abastecimento.meta
+!Assets/Library/Prefabs/Navios_Guerra/Nav_Abastecimento/
+!Assets/Library/Prefabs/Navios_Guerra/Nav_Abastecimento/**
+
+# Cenas temporarias geradas pelo Unity Test Runner
+/Assets/InitTestScene*.unity
+/Assets/InitTestScene*.unity.meta
