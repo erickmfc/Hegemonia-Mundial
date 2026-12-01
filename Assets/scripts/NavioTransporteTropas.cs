@@ -1321,7 +1321,7 @@ public class NavioTransporteTropas : MonoBehaviour
 
             var carga = _helisCarregados[idx];
             if (carga == null || carga.heli == null) continue;
-            if (carga.emSaida) continue;
+            if (carga.emSaida || HelicopteroEstaEmAproximacaoParaConves(carga.heli)) continue;
 
             if (!IniciarSaidaHelicopteroDoNavio(
                 carga.heli,
@@ -2888,7 +2888,7 @@ public class NavioTransporteTropas : MonoBehaviour
         return vagaAtual != null && (vagaAtual == transform || vagaAtual.IsChildOf(transform));
     }
 
-    private bool EstacionarHelicopteroNoNavio(Helicoptero h, Transform vaga, bool emSaida)
+    private bool EstacionarHelicopteroNoNavio(Helicoptero h, Transform vaga, bool posicionarImediatamente)
     {
         if (h == null || vaga == null) return false;
         SanearHelicopterosCarregados();
@@ -2911,12 +2911,12 @@ public class NavioTransporteTropas : MonoBehaviour
         }
 
         carga.paradaAtual = vaga;
-        carga.emSaida = emSaida;
+        carga.emSaida = false;
 
         h.CancelarMissaoAeroporto();
         h.TornarNavioBasePermanente(vaga);
 
-        if (emSaida)
+        if (posicionarImediatamente)
         {
             h.transform.SetParent(transform, true);
             h.PosicionarInstantaneamenteNaVagaAeroporto(vaga);
